@@ -1,0 +1,75 @@
+name: Build Python 3.11 Installer with UI
+
+on:
+  workflow_dispatch:
+    inputs:
+      python_tag:
+        description: '請輸入精確的 Python 3.11 官方標籤 (例如: v3.11.9, v3.11.11)'
+        required: true
+        default: 'v3.11.17'
+      architecture:
+        description: '目標架構 (x64 或 win32)'
+        required: true
+        default: 'x64'
+        type: choice
+        options:
+          - x64
+          - win32
+
+jobs:
+  build-installer:
+    runs-on: windows-2022
+
+    steps:
+    - name: 1. 複製 CPython 3.11 官方原始碼
+      uses: actions/checkout@v4
+      with:
+        repository: 'python/cpython'
+        ref: ${{ github.event.inputs.python_tag }}
+        path: 'cpython'
+
+    - name: 2. 啟用 Windows 的 .NET Framework 3.5
+      # Python 3.11 的 WiX 工具鏈強烈依賴 .NET 3.5 環境來建置外殼與 MSI
+      run: |
+        Install-WindowsFeature Net-Framework-Core
+      shell: powershell
+
+    - name: 3. 下載外部編譯依賴項
+      # 預先下載編譯所需的 C 語言外部依賴（如 OpenSSL、SQLite、Bzip2 等）
+      run: |
+        cd cpython\PCbuild
+        .\get_externals.bat
+      shell: cmd
+
+    - name: 4. 編譯 Python 3.11 核心二進制檔
+      # 優先在 Release 模式下建置 Python 直譯器核心
+      run: |
+        cd cpython\PCbuild
+        if "${{ github.event.inputs.architecture }}" == "x64" (
+            .\build.bat -c Release -p x64 /p:NoRegen=true
+        ) else (
+            .\build.bat -c Release -p Win32 /p:NoRegen=true
+        )
+      shell: cmd
+
+    - name: 5. 調用官方 Release 腳本編譯帶有 UI 的安裝包
+      # 使用 buildrelease.bat 會自動呼叫 WiX Burn 工具，將核心編譯成帶有圖形介面的 .exe 安裝檔
+      run: |
+        cd cpython\Tools\msi
+        if "${{ github.event.inputs.architecture }}" == "x64" (
+            .\buildrelease.bat -x64 
+        ) else (
+            .\buildrelease.bat -win32
+        )
+      shell: cmd
+
+    - name: 6. 收集並上傳帶有安裝介面的成品
+      uses: actions/upload-artifact@v4
+      with:
+        name: Python-${{ github.event.inputs.python_tag }}-${{ github.event.inputs.architecture }}-With-UI
+        path: |
+          cpython/PCbuild/amd64/en-us/*.msi
+          cpython/PCbuild/win32/en-us/*.msi
+          cpython/PCbuild/amd64/*.exe
+          cpython/PCbuild/win32/*.exe
+        if-no-files-found: error
