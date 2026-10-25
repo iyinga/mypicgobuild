@@ -27,7 +27,12 @@ jobs:
         repository: 'python/cpython'
         ref: ${{ github.event.inputs.python_tag }}
         path: 'cpython'
-
+    - name: 注入外部宿主 Python 环境（解决静默失败的关键 ✨）
+      # buildrelease.bat 需要一个现成的 Python 环境来运行内部的打包和签名脚本。
+      # 如果不显式安装，脚本在调用时会找不到对应的 python 并直接静默跳过最终的打包步骤。
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11' # 匹配 3.11 的环境来辅助打包
     - name: 2. 啟用 Windows 的 .NET Framework 3.5
       # Python 3.11 的 WiX 工具鏈強烈依賴 .NET 3.5 環境來建置外殼與 MSI
       run: |
